@@ -386,6 +386,35 @@ pub fn rank_streams_with_cap(
     streams
 }
 
+/// Match explicit Latin American audio labels. Generic Spanish is ambiguous.
+pub fn is_latino_audio(stream: &ResolvedStream) -> bool {
+    is_latino_label(&stream.audio_language)
+}
+
+fn is_latino_label(label: &str) -> bool {
+    let lang = label.to_lowercase().replace('_', "-");
+    let tokens: Vec<&str> = lang.split(|c: char| !c.is_alphanumeric()).collect();
+    tokens.iter().any(|t| matches!(*t, "latino" | "latina" | "latam"))
+        || lang.contains("es-419")
+        || lang.contains("es-mx")
+        || lang.contains("latin america")
+        || lang.contains("latinoamericano")
+}
+
+/// Whether the configured audio preferences request Latin American Spanish.
+pub fn prefers_latino(preferred: &[String]) -> bool {
+    preferred.iter().any(|s| {
+        let s = s.to_lowercase().replace('_', "-");
+        matches!(s.as_str(), "es-419" | "es-mx" | "latino" | "latam" | "latin american")
+    })
+}
+
+pub fn is_spanish_subtitle(lang: &str) -> bool {
+    let lang = lang.trim().to_lowercase().replace('_', "-");
+    let first = lang.split(|c: char| c == '-' || c.is_whitespace() || c == '(').next().unwrap_or("");
+    matches!(first, "es" | "spa" | "spanish" | "español" | "castellano" | "latino")
+}
+
 pub fn is_english_subtitle(lang: &str) -> bool {
     let l = lang.trim().to_ascii_lowercase();
     l == "en"
@@ -742,5 +771,36 @@ fn format_size_human(bytes: u64) -> String {
         format!("{:.2} GB", b / GIB)
     } else {
         format!("{:.0} MB", b / MIB)
+    }
+}
+
+#[cfg(test)]
+mod spanish_language_tests {
+    use super::{is_latino_label, is_spanish_subtitle, prefers_latino};
+
+    #[test]
+    fn spanish_subtitle_labels() {
+        for lang in ["es", "spa", "es-419", "es_MX", "Spanish", "Español"] {
+            assert!(is_spanish_subtitle(lang), "{lang}");
+        }
+        for lang in ["en", "eng", "unknown", "fr"] {
+            assert!(!is_spanish_subtitle(lang), "{lang}");
+        }
+    }
+
+    #[test]
+    fn latin_audio_labels() {
+        for lang in ["es-419", "es_MX", "Spanish Latino", "Latin American Spanish"] {
+            assert!(is_latino_label(lang), "{lang}");
+        }
+        for lang in ["Spanish", "es-ES", "English", "Unknown"] {
+            assert!(!is_latino_label(lang), "{lang}");
+        }
+    }
+
+    #[test]
+    fn latin_audio_preference() {
+        assert!(prefers_latino(&["es-419".to_string()]));
+        assert!(!prefers_latino(&["en".to_string()]));
     }
 }

@@ -41,7 +41,8 @@ use crate::providers::moviebox::MovieBoxClient;
 use crate::providers::ollyembed::OllyEmbedClient;
 use crate::providers::ranking::{
     filter_english_audio_only, filter_preferred_hindi_streams, format_stremio_stream_with_meta,
-    is_english_subtitle, is_fast_english_1080p_hit, is_soft_grace_hit, rank_streams_with_cap,
+    is_latino_audio, is_spanish_subtitle, prefers_latino, is_fast_english_1080p_hit,
+    is_soft_grace_hit, rank_streams_with_cap,
     score_stream_for_webos_with_cap, sort_subtitles_english_first, StremioStream, StremioSubtitle,
 };
 use crate::user_config::{AudioPref, UserConfig};
@@ -337,32 +338,42 @@ impl ProviderHub {
             self.config.max_file_size_bytes,
         );
 
-        let ranked = match user_cfg {
-            Some(cfg) => {
-                if cfg.audio != AudioPref::English && cfg.audio != AudioPref::All {
-                    ranked.sort_by(|a, b| {
-                        let sb = score_stream_for_webos_with_cap(
-                            b,
-                            &self.config.preferred_audio,
-                            self.config.max_file_size_bytes,
-                        ) + cfg.audio_bonus(b);
-                        let sa = score_stream_for_webos_with_cap(
-                            a,
-                            &self.config.preferred_audio,
-                            self.config.max_file_size_bytes,
-                        ) + cfg.audio_bonus(a);
-                        sb.cmp(&sa)
-                            .then_with(|| b.height.cmp(&a.height))
-                            .then_with(|| b.cdn_rank.cmp(&a.cdn_rank))
-                    });
+        // For the Latin American preference, keep only explicitly labelled audio.
+        let use_latino = prefers_latino(&self.config.preferred_audio)
+            && user_cfg.map_or(true, |cfg| cfg.audio == AudioPref::Spanish);
+        if use_latino {
+            ranked.retain(is_latino_audio);
+        }
+        let ranked = if use_latino {
+            ranked
+        } else {
+            match user_cfg {
+                Some(cfg) => {
+                    if cfg.audio != AudioPref::English && cfg.audio != AudioPref::All {
+                        ranked.sort_by(|a, b| {
+                            let sb = score_stream_for_webos_with_cap(
+                                b,
+                                &self.config.preferred_audio,
+                                self.config.max_file_size_bytes,
+                            ) + cfg.audio_bonus(b);
+                            let sa = score_stream_for_webos_with_cap(
+                                a,
+                                &self.config.preferred_audio,
+                                self.config.max_file_size_bytes,
+                            ) + cfg.audio_bonus(a);
+                            sb.cmp(&sa)
+                                .then_with(|| b.height.cmp(&a.height))
+                                .then_with(|| b.cdn_rank.cmp(&a.cdn_rank))
+                        });
+                    }
+                    match cfg.audio {
+                        AudioPref::All => ranked,
+                        AudioPref::Hindi => filter_preferred_hindi_streams(ranked, true),
+                        _ => filter_preferred_hindi_streams(ranked, self.config.hindi_only),
+                    }
                 }
-                match cfg.audio {
-                    AudioPref::All => ranked,
-                    AudioPref::Hindi => filter_preferred_hindi_streams(ranked, true),
-                    _ => filter_preferred_hindi_streams(ranked, self.config.hindi_only),
-                }
+                None => filter_preferred_hindi_streams(ranked, self.config.hindi_only),
             }
-            None => filter_preferred_hindi_streams(ranked, self.config.hindi_only),
         };
 
         let mut out = Vec::with_capacity(ranked.len());
@@ -421,7 +432,7 @@ impl ProviderHub {
         let (bundle, _) = self.resolve_bundle_swr(content).await?;
         let mut out = Vec::with_capacity(bundle.subtitles.len());
         for (idx, sub) in bundle.subtitles.iter().enumerate() {
-            if self.config.english_subtitles_only && !is_english_subtitle(&sub.language) {
+            if !is_spanish_subtitle(&sub.language) && !is_spanish_subtitle(&sub.label) {
                 continue;
             }
             let sub_url = if self.config.direct_link_mode {
@@ -438,7 +449,7 @@ impl ProviderHub {
             out.push(StremioSubtitle {
                 id: format!("mb-sub-{idx}"),
                 url: sub_url,
-                lang: sub.language.clone(),
+                lang: "spa".to_string(),
             });
         }
         Ok(sort_subtitles_english_first(out))
@@ -860,7 +871,11 @@ impl ProviderHub {
                         let eligible_for_exit = !self.config.direct_link_mode
                             || is_direct_link_safe(&s, self.config.allow_insecure_test_upstream);
                         if eligible_for_exit {
-                            if is_fast_english_1080p_hit(&s) {
+                            if prefers_latino(&self.config.preferred_audio) {
+                                if is_latino_audio(&s) && s.height >= 1080 {
+                                    qualified_hit = true;
+                                }
+                            } else if is_fast_english_1080p_hit(&s) {
                                 fast_english_hit = true;
                                 qualified_hit = true;
                             } else if is_soft_grace_hit(&s) {

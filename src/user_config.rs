@@ -12,10 +12,10 @@ pub const MAX_PROVIDER_FILTERS: usize = 24;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum AudioPref {
-    #[default]
     English,
     Original,
     Portuguese,
+    #[default]
     Spanish,
     French,
     Italian,

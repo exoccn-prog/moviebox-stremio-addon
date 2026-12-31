@@ -348,12 +348,12 @@ impl AppConfig {
                 .filter(|s| !s.is_empty())
                 .collect()
         } else {
-            vec!["en".to_string(), "original".to_string()]
+            vec!["es-419".to_string(), "es-mx".to_string(), "latino".to_string(), "latam".to_string(), "spanish".to_string(), "es".to_string()]
         };
 
         let english_audio_only = parse_env_bool("ENGLISH_AUDIO_ONLY")?
             .or(file_cfg.english_audio_only)
-            .unwrap_or(true);
+            .unwrap_or(false);
 
         let hindi_only = parse_env_bool("HINDI_ONLY")?
             .or(file_cfg.hindi_only)
@@ -748,7 +748,7 @@ impl AppConfig {
             direct_link_mode: false,
             ultra_fast_mode: false,
             remote_config_url: None,
-            preferred_audio: vec!["en".to_string(), "original".to_string()],
+            preferred_audio: vec!["es-419".to_string(), "es-mx".to_string(), "latino".to_string(), "latam".to_string(), "spanish".to_string(), "es".to_string()],
             english_audio_only: false,
             hindi_only: false,
             english_subtitles_only: false,
